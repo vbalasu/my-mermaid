@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>My Mermaid</title>
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+      :root {
+        --bg: #0f172a;
+        --panel: #111827;
+        --muted: #94a3b8;
+        --fg: #e5e7eb;
+        --accent: #22d3ee;
+        --danger: #ef4444;
+        --border: #243042;
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
+        display: flex;
+        flex-direction: column;
+        min-height: 100vh;
+      }
+      header {
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      header h1 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: 0.2px;
+      }
+      .controls {
+        padding: 10px 16px;
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      select, button {
+        background: var(--panel);
+        color: var(--fg);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 8px 10px;
+        font-size: 14px;
+      }
+      select { min-width: 240px; }
+      button { cursor: pointer; }
+      button.primary { border-color: #0ea5b3; background: #0b1722; color: var(--accent); }
+      button.danger { border-color: #b91c1c; color: #fecaca; }
+      button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+      main {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+      .pane {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .preview {
+        background: #0a0f1a;
+        border-bottom: 1px solid var(--border);
+        padding: 12px;
+        overflow: auto;
+      }
+      .error {
+        display: none;
+        background: #1b0b0b;
+        color: #fecaca;
+        border-top: 1px solid #7f1d1d;
+        border-bottom: 1px solid #7f1d1d;
+        padding: 8px 12px;
+        font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+        font-size: 12px;
+        white-space: pre-wrap;
+      }
+      .editor {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+      .editor label {
+        font-size: 12px;
+        color: var(--muted);
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--border);
+      }
+      textarea {
+        flex: 1;
+        width: 100%;
+        resize: none;
+        padding: 12px;
+        border: none;
+        outline: none;
+        background: var(--panel);
+        color: var(--fg);
+        font-size: 14px;
+        line-height: 1.4;
+        font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      }
+      footer { display: none; }
+
+      /* Make SVGs look crisp on dark bg */
+      .preview svg { background: transparent; }
+      .preview .edgeLabel foreignObject { color: var(--fg); }
+
+      @media (max-width: 720px) {
+        header h1 { font-size: 14px; }
+        select { min-width: 180px; }
+      }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.0/dist/mermaid.min.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <h1>My Mermaid</h1>
+    </header>
+    <div class="controls">
+      <label for="scriptSelect" style="color: var(--muted); font-size: 13px;">Diagram</label>
+      <select id="scriptSelect" aria-label="Select Mermaid script"></select>
+      <button id="refreshBtn" class="primary" title="Render the diagram from the editor">Refresh</button>
+      <button id="newBtn" title="Create new diagram">New</button>
+      <button id="renameBtn" title="Rename current diagram">Rename</button>
+      <button id="deleteBtn" class="danger" title="Delete current diagram">Delete</button>
+    </div>
+    <main>
+      <section class="pane preview" id="preview" aria-label="Diagram preview"></section>
+      <div id="errorPanel" class="error" role="alert"></div>
+      <section class="pane editor">
+        <label for="editor">Mermaid source</label>
+        <textarea id="editor" spellcheck="false" placeholder="Type Mermaid code here..."></textarea>
+      </section>
+    </main>
+    <footer></footer>
+
+    <script defer>
+      (function () {
+        const storageKey = "myMermaid.scripts.v1";
+        const currentKey = "myMermaid.currentId.v1";
+
+        /** @type {HTMLSelectElement} */
+        const scriptSelect = document.getElementById("scriptSelect");
+        /** @type {HTMLTextAreaElement} */
+        const editor = document.getElementById("editor");
+        /** @type {HTMLDivElement} */
+        const preview = document.getElementById("preview");
+        /** @type {HTMLDivElement} */
+        const errorPanel = document.getElementById("errorPanel");
+
+        const refreshBtn = document.getElementById("refreshBtn");
+        const newBtn = document.getElementById("newBtn");
+        const renameBtn = document.getElementById("renameBtn");
+        const deleteBtn = document.getElementById("deleteBtn");
+
+        let scripts = loadScripts();
+        let currentId = localStorage.getItem(currentKey) || (scripts[0] && scripts[0].id) || null;
+        if (!currentId && scripts.length > 0) currentId = scripts[0].id;
+        if (!currentId) {
+          const seeded = seedScripts();
+          scripts = seeded;
+          currentId = seeded[0].id;
+          saveScripts();
+        }
+
+        let lastGoodSvg = "";
+        let renderCounter = 0;
+        let debounceTimer = null; // kept for potential future use, not used now
+
+        if (window.mermaid) {
+          window.mermaid.initialize({ startOnLoad: false, theme: "dark" });
+        }
+
+        populateSelect();
+        applySelection(currentId);
+        renderNow();
+
+        scriptSelect.addEventListener("change", () => {
+          const selected = scriptSelect.value;
+          applySelection(selected);
+          saveCurrentId(selected);
+          renderNow();
+        });
+
+        editor.addEventListener("input", () => {
+          const script = findCurrent();
+          if (!script) return;
+          script.content = editor.value;
+          saveScripts();
+          // Do not render on input to avoid intermediate syntax errors
+          errorPanel.style.display = "none";
+        });
+
+        refreshBtn.addEventListener("click", () => {
+          renderNow();
+        });
+
+        newBtn.addEventListener("click", () => {
+          const baseName = "Untitled";
+          const name = prompt("Name for new diagram:", suggestName(baseName));
+          if (!name) return;
+          const id = generateId();
+          scripts.push({ id, name: name.trim(), content: defaultTemplate() });
+          saveScripts();
+          populateSelect();
+          scriptSelect.value = id;
+          applySelection(id);
+          saveCurrentId(id);
+          renderNow();
+        });
+
+        renameBtn.addEventListener("click", () => {
+          const script = findCurrent();
+          if (!script) return;
+          const name = prompt("Rename diagram:", script.name);
+          if (!name) return;
+          script.name = name.trim();
+          saveScripts();
+          populateSelect();
+          scriptSelect.value = script.id;
+        });
+
+        deleteBtn.addEventListener("click", () => {
+          const script = findCurrent();
+          if (!script) return;
+          const confirmed = confirm(`Delete "${script.name}"? This cannot be undone.`);
+          if (!confirmed) return;
+          scripts = scripts.filter(s => s.id !== script.id);
+          if (scripts.length === 0) {
+            scripts = seedScripts();
+          }
+          saveScripts();
+          currentId = scripts[0].id;
+          populateSelect();
+          scriptSelect.value = currentId;
+          applySelection(currentId);
+          saveCurrentId(currentId);
+          renderNow();
+        });
+
+        function populateSelect() {
+          scriptSelect.innerHTML = "";
+          for (const s of scripts) {
+            const opt = document.createElement("option");
+            opt.value = s.id;
+            opt.textContent = s.name;
+            scriptSelect.appendChild(opt);
+          }
+          const hasItems = scripts.length > 0;
+          scriptSelect.disabled = !hasItems;
+          renameBtn.disabled = !hasItems;
+          deleteBtn.disabled = !hasItems;
+        }
+
+        function applySelection(id) {
+          currentId = id;
+          const script = findCurrent();
+          editor.value = script ? script.content : "";
+        }
+
+        function findCurrent() {
+          return scripts.find(s => s.id === currentId) || null;
+        }
+
+        function generateId() {
+          return "s_" + Date.now() + "_" + Math.random().toString(36).slice(2, 10);
+        }
+
+        function defaultTemplate() {
+          return [
+            "%% Edit below and press Refresh to update the diagram",
+            "graph TD",
+            "  A[Start] --> B{Choice}",
+            "  B -- Yes --> C[Path 1]",
+            "  B -- No  --> D[Path 2]",
+            "  C --> E[End]",
+            "  D --> E[End]"
+          ].join("\n");
+        }
+
+        function seedScripts() {
+          return [
+            {
+              id: generateId(),
+              name: "Flowchart",
+              content: [
+                "graph TD",
+                "  A[User] -->|Clicks| B(Load Page)",
+                "  B --> C{Has Cache?}",
+                "  C -- Yes --> D[Render Cached]",
+                "  C -- No  --> E[Fetch Data]",
+                "  E --> F[Render Fresh]",
+                "  D --> G[(Done)]",
+                "  F --> G[(Done)]"
+              ].join("\n")
+            },
+            {
+              id: generateId(),
+              name: "Sequence",
+              content: [
+                "sequenceDiagram",
+                "  actor U as User",
+                "  participant W as WebApp",
+                "  participant M as Mermaid",
+                "  U->>W: Type Mermaid",
+                "  W->>M: Render Diagram",
+                "  M-->>W: SVG",
+                "  W-->>U: Display"
+              ].join("\n")
+            }
+          ];
+        }
+
+        function loadScripts() {
+          try {
+            const raw = localStorage.getItem(storageKey);
+            if (!raw) return [];
+            const parsed = JSON.parse(raw);
+            if (!Array.isArray(parsed)) return [];
+            return parsed.filter(s => s && typeof s.id === "string" && typeof s.name === "string" && typeof s.content === "string");
+          } catch (_) {
+            return [];
+          }
+        }
+
+        function saveScripts() {
+          localStorage.setItem(storageKey, JSON.stringify(scripts));
+        }
+
+        function saveCurrentId(id) {
+          localStorage.setItem(currentKey, id);
+        }
+
+        function renderNow() {
+          const script = findCurrent();
+          if (!script || !window.mermaid) return;
+          const code = script.content;
+          errorPanel.style.display = "none";
+          const renderId = "mermaid-svg-" + (++renderCounter);
+          try {
+            window.mermaid.parse(code);
+          } catch (err) {
+            // Show parse error but prevent Mermaid's built-in error SVG from appearing
+            // by not calling render and by clearing the preview area.
+            errorPanel.textContent = String((err && err.str) || (err && err.message) || err);
+            errorPanel.style.display = "block";
+            preview.innerHTML = "";
+            return;
+          }
+          window.mermaid
+            .render(renderId, code)
+            .then(({ svg }) => {
+              lastGoodSvg = svg;
+              preview.innerHTML = svg;
+            })
+            .catch((err) => {
+              // On render error, also avoid Mermaid's error SVG by clearing preview
+              errorPanel.textContent = String((err && err.message) || err);
+              errorPanel.style.display = "block";
+              preview.innerHTML = "";
+            });
+        }
+
+        function debounceRender() {
+          // Not used: rendering happens only on explicit Refresh
+        }
+
+        function suggestName(base) {
+          const names = new Set(scripts.map(s => s.name));
+          if (!names.has(base)) return base;
+          for (let i = 2; i < 1e6; i++) {
+            const candidate = `${base} ${i}`;
+            if (!names.has(candidate)) return candidate;
+          }
+          return base + " copy";
+        }
+      })();
+    </script>
+  </body>
+  </html>
+
+
